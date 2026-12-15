@@ -3,23 +3,19 @@
 入口：<https://asa12138.github.io/apps/research-english/>
 素材：<https://asa12138.github.io/apps/research-english/materials/catalog.json>
 
-网页版从 `micro-tools` 当前源码生成。课程界面、四种练习、单词本、学习足迹、主题、题库校验、内容 ID 与版本号共用桌面实现。网页顶部显示版本号和源码指纹，`sync-manifest.json` 记录共享文件的 SHA256；不能只修改版本号来声称同步。
+网页版从 `micro-tools` 当前源码生成。课程界面、四种练习、单词本、学习足迹、主题、题库校验、内容 ID 与版本号共用桌面实现。网页顶部显示版本号，`sync-manifest.json` 记录共享文件的 SHA256；不能只修改版本号来声称同步。
 
 ## 更新
 
-更新顺序固定为：先完成 ZTools 版的功能修改、版本号和必要验证，再从同一份源码生成同版本网页版。不要直接修改生成目录的界面或只改网页版版本号。
+统一在主项目 `micro-tools` 内修改源码。网页程序由脚本生成，`materials/` 里的课程和音频单独维护。版本号以 `plugin.json` 为准。发布前同步 README 的版本和 CHANGELOG 第一条记录，完成测试并提交主项目改动。
 
-在 `micro-tools` 目录运行（默认不传参数时输出到 `dist/apps/research-english`）：
-
-```sh
-node scripts/build-english-web.cjs /绝对路径/网站仓库/apps/research-english
-```
-
-本机的正式输出目录是 `/Users/asa/Documents/GitHub/Asa12138.github.io/apps/research-english`。旧 `research-english-pages` 在主站重建后仅保留为历史副本，不再作为 Git 发布入口。
+- 首次配置运行 `npm run setup:sync`。它只为当前克隆安装 pre-push 检查，直接向 origin/main 推送时会提示改用统一命令。其他分支照常工作。
+- `npm run build:all` 构建本地安装包和网页，输出到 `dist/`。同级有扩展和小程序工程时，同步其本地版本、打包扩展，并用微信开发者工具编译小程序。单独开发网页可运行 `node scripts/build-english-web.cjs`。
+- `npm run push:all` 使用当前 Git 和 GitHub CLI 登录，在本机完成上述构建和校验，推送主项目和网站的 main，再创建版本标签和带 SHA256SUMS 的 GitHub Release，最后回读线上网页。需要 Node.js 22+、Bash、Git、gh、curl、zip、unzip、本机两个同级工程和微信开发者工具。扩展和小程序的改动仅保存在本机，按各自的发布流程提交。检查同级项目中的生成文件后，可分别做本地提交。
+- 网站仓库默认在 `~/Documents/GitHub/Asa12138.github.io`，可用 `MICRO_TOOLS_SITE` 指定。推送只更新 `apps/research-english/` 中本次生成的文件。课程目录和音频按 SHA256 核对。翻译沿用公共中转。主项目和网站仓库分别保留提交记录。
+- 若某一步中断，先核对两个仓库及 Release，处理冲突后在同一主项目提交重跑。命令不会移动已发布标签。发布新改动需使用新版本号。GitHub Pages 有缓存，网页可通过 `sync-manifest.json` 对照版本、源码提交和构建指纹。
 
 构建不需要 npm 安装，使用已纳入源码的 hash.js SHA256 子集（MIT）、blueimp JavaScript-MD5 v2.19.0（MIT，仅用于百度接口签名）、PDF.js、SheetJS。生成器只更新英语页面所需文件，不清空目录，也不读取用户课程、密钥或已安装 ZTools 的数据。网页产物可直接放入 GitHub Pages，不需要 Node 服务端。素材统一维护在输出目录下的 `materials/`，目录中的课程、音频和词表使用相对路径，并保留 SHA256 校验；生成器不会覆盖素材。浏览器从当前应用目录相对读取官方 materials/，本地预览和正式网站使用同一份文件。
-
-生成后核对 `sync-manifest.json` 的版本和源码指纹，检查网页启动及素材读取。每次执行 `git push` 前，都要向用户说明目标仓库、分支和实际改动，并获得本次推送的明确确认；生成文件或通过检查不代表已发布。推送获准后，等待 Pages 部署成功并回读线上版本。
 
 新仓库不恢复旧 `resources/` 目录。ZTools 和新版网页会将两种旧官方素材地址自动迁到上述新地址，自定义素材地址保留。旧版客户端需要升级或手动改地址；网页 404 跳转不能替代 JSON 下载接口。
 
@@ -33,7 +29,7 @@ node scripts/build-english-web.cjs /绝对路径/网站仓库/apps/research-engl
 
 ## 数据保存与备份
 
-- 课程、进度、词表和学习足迹：独立 IndexedDB `research-english-web-v1`。共享服务的原数据键与内容哈希不变；Web Locks 将多标签页的读改写串行化，每个 API 操作在事务提交后才返回成功。
+- 课程、进度、词表和学习足迹：独立 IndexedDB `research-english-web-v1`。共享服务的原数据键与内容哈希不变；1.9.0 使用内部 revision 检测跨标签页变动，只在必要时重读全库。数据库 schema v2 增加内部 meta store，保留既有 kv 数据；升级时旧标签页需刷新。Web Locks 将多标签页的读改写串行化，每个 API 操作在事务提交后才返回成功。
 - 录音及播放缓存：IndexedDB `micro-tools-english-media`；下载的配套语音：`research-english-web-audio`。密钥在当前标签页的 sessionStorage，普通接口设置在 IndexedDB。
 - ZTools 与网页没有自动数据同步；更换浏览器、设备、协议或域名会使用另一份存储。仅改变同一域名的路径不会产生浏览器安全隔离，`asa12138.github.io` 下的页面共享同源权限。不要在公共电脑保留敏感 API key。
 - 从 `/research-english/` 迁到 `/apps/research-english/` 保持原数据库名称、数据键和课程 ID；同一浏览器、同一 HTTPS 域名下的已有记录继续使用，无需清空或重新导入。

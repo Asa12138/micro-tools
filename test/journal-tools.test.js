@@ -91,6 +91,11 @@ for (const input of [null, {}, { id: '../preload.js' }, { id: 0 }, { id: n.item.
 assert.throws(() => detail({ id: '0000000000000000:20' }), /快照已变化/)
 assert.throws(() => detail({ id: nature.snapshot.id + ':99999999' }), /未找到/)
 
+window.journalApi.releaseIndex()
+assert.equal(window.journalApi.loaded, false)
+assert.equal(window.journalApi.get(Number(n.item.id.split(':')[1])).name, n.item.name, 'a saved report can reopen a journal by index')
+assert.equal(detail({ id: n.item.id }).item.id, n.item.id, 'MCP IDs survive releasing and reloading the index')
+
 // Verify scientific value semantics independently of the current dataset contents.
 const records = [{ name: 'Zero', jif: '0', year: '2025' },
   { name: 'Small', jif: '<0.1', year: '2025' }, { name: 'Missing', jif: '' }]

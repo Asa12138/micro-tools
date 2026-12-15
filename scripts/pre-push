@@ -1,0 +1,9 @@
+#!/bin/sh
+# Only the local release command coordinates both main branches.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$1" = origin ] && [ "$remote_ref" = refs/heads/main ] && [ "$local_sha" != "$MICRO_TOOLS_RELEASE_SHA" ]; then
+    echo '请用 npm run push:all 推送 main，确保插件、网站和下载包同步。' >&2
+    exit 1
+  fi
+done
+exit 0

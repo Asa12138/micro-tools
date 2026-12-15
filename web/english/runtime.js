@@ -37,15 +37,40 @@ async function boot(){
   const dictionary=require('../../features/english/english-dictionary')({request:(req)=>request(req.url,req)});
   let service;await store.run(()=>{service=require('../../features/english/english-service')(store.storage,{translation:services.translation,dictionary,audio,activityStorage:store.storage,catalogRequest,communityRequest:catalogRequest})});
   const api={platform:'browser'};for(const [name,fn]of Object.entries(service))if(typeof fn==='function')api[name]=(...args)=>store.run(()=>fn(...args));
+  // These jobs never modify the main database. Release its lock before network
+  // or audio I/O so typing and progress saves can continue while they are pending.
+  for(const name of ['translate','pronounce','dictionary','importURL'])api[name]=async(...args)=>{await store.run(()=>{});return structuredClone(await service[name](...args))};
+  for(const name of ['preparedAudio','preparedAudioAvailable','translationProviders'])api[name]=async(...args)=>service[name](...args);
   // Public metadata downloads must not hold the browser's global data-write lock.
   const communityReader=require('../../features/english/english-community-service')({storage:{getItem:key=>store.storage.getItem(key),setItem:(key,value)=>store.run(()=>store.storage.setItem(key,value))},request:catalogRequest});
+  api.communityGet=async input=>{await store.run(()=>{});return communityReader.get(input)};
   api.communityList=async input=>{const result=await communityReader.list(input);return store.run(()=>{const installed=store.storage.getItem('english-community-installed-v1')||{},courses=service.list(),books=service.wordbooks();return {...result,packs:result.packs.map(p=>{const saved=installed[p.id+':'+p.sha256],valid=saved&&(saved.type==='wordbook'?books:courses).some(x=>x.id===saved.id);return {...p,installed:!!valid,installedId:valid?saved.id:null}})}})};
+  // Validate/download first, then merge into the latest snapshot in one short
+  // transaction. Audio keeps its separate database and is installed before save.
+  const catalogDownloader=require('../../features/english/english-catalog')({storage:store.storage,request:catalogRequest});
+  api.catalogDownload=async input=>{
+   await store.run(()=>{});const downloaded=await catalogDownloader.download(input);
+   if(downloaded.audio)await audio.install(downloaded.audio,downloaded.lesson.sentences);
+   return store.run(()=>service.save({...downloaded.lesson,catalog:downloaded.catalog}));
+  };
+  api.communityDownload=async input=>{
+   const data=await api.communityGet(input),result=await store.run(()=>{
+    const saved=service.communityImport(data),installed=store.storage.getItem('english-community-installed-v1')||{};
+    installed[data.manifest.id+':'+data.manifest.sha256]={type:saved.type,id:saved.id};store.storage.setItem('english-community-installed-v1',installed);
+    // Prime the existing device key inside the transaction; concurrent downloads
+    // then use the same UUID when their optional statistics requests start.
+    if(data.manifest.cloudId){const key='english-community-device-v1',device=store.storage.getItem(key);if(typeof device!=='string'||!(/^[a-f0-9-]{36}$/i).test(device))store.storage.setItem(key,crypto.randomUUID())}
+    return saved;
+   });
+   let stats=null;try{stats=await communityReader.recordDownload(data.manifest.id)}catch{}
+   return {...result,stats};
+  };
   const directSpeech=require('./speech');
   api.speech=require('./public-speech')({direct:directSpeech,relay,onStatus:status=>{api.speechLastStatus=status;for(const id of ['enPublicVoiceStatus','enPracticePublicVoiceStatus'])if($(id))$(id).textContent=status.message;}});
   api.speechRelayConfig=patch=>store.run(()=>relay.config(patch));
   Object.defineProperty(api,'speechCapabilities',{get:()=>api.speech.capabilities()});
   window.englishApi=api;window.microToolsVersion=window.RESEARCH_ENGLISH_BUILD.version;window.ResearchEnglishWeb={api,store,validateBackup};
-  window.researchApi={...services.research,config:(patch)=>store.run(()=>services.research.config(patch)),checkAvailability:options=>store.run(()=>services.research.checkAvailability(options)),call:services.research.call,cancel:services.research.cancel};
+  window.researchApi={...services.research,config:(patch)=>store.run(()=>services.research.config(patch)),checkAvailability:async options=>{await store.run(()=>{});return services.research.checkAvailability(options)},call:services.research.call,cancel:services.research.cancel};
   window.openExternal=url=>{const u=new URL(url);if(['https:','http:'].includes(u.protocol))window.open(u.href,'_blank','noopener,noreferrer')};
   window.copyToClipboard=async text=>{try{await navigator.clipboard.writeText(text)}catch{const box=el('textarea');box.value=text;document.body.append(box);box.select();const ok=document.execCommand('copy');box.remove();if(!ok)throw Error('复制失败，请允许浏览器访问剪贴板')}};
   window.showView=view=>{if(view==='settings')openAI();else window.EnglishUI?.onView('english')};

@@ -1,0 +1,30 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const create=require('../features/english/english-prepared-audio');
+const raw=JSON.parse(fs.readFileSync(path.join(__dirname,'../assets/audio/english-starter-audio.json'),'utf8'));
+const entries=Object.entries(raw.entries),first={...raw,entries:Object.fromEntries(entries.slice(0,12))},second={...raw,entries:Object.fromEntries(entries.slice(12))};
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'prepared-audio-memory-')),a=path.join(dir,'a'.repeat(64)+'.json'),b=path.join(dir,'b'.repeat(64)+'.json');
+const originalRead=fs.readFileSync;let reads=[];
+try{
+ fs.writeFileSync(a,JSON.stringify(first));fs.writeFileSync(b,JSON.stringify(second));
+ fs.readFileSync=function(file,...args){if(String(file).endsWith('.json'))reads.push(String(file));return originalRead.call(this,file,...args)};
+ const audio=create({directory:dir}),texts=entries.map(([,entry])=>entry.text);
+ assert.equal(audio.available(texts).length,24);
+ const indexedReads=reads.length;
+ assert.equal(audio.available(texts).length,24);assert(audio.has(texts[0]));
+ assert.equal(reads.length,indexedReads,'unchanged availability checks must not reread audio payloads');
+ assert.equal(audio.get(texts[0]),entries[0][1].data);assert.equal(reads.at(-1),a);
+ const afterFirst=reads.length;assert.equal(audio.get(texts[1]),entries[1][1].data);
+ assert.equal(reads.length,afterFirst,'nearby clips reuse the current pack');
+ assert.equal(audio.get(texts[12]),entries[12][1].data);assert.equal(reads.at(-1),b);
+ const afterSecond=reads.length;assert.equal(audio.get(texts[0]),entries[0][1].data);
+ assert.equal(reads.length,afterSecond+1,'returning to an older pack rereads it instead of retaining every pack');
+ fs.unlinkSync(a);audio.available(texts);assert.equal(audio.get(texts[0]),entries[0][1].data);
+ assert(reads.at(-1).endsWith('assets/audio/english-starter-audio.json'),'deleted caches fall back to the bundled pack');
+ fs.writeFileSync(a,JSON.stringify(first));assert(audio.has(texts[0]));assert.equal(reads.at(-1),a,'newly added valid packs are indexed');
+ const broken=structuredClone(first);broken.entries[entries[0][0]].sha256='0'.repeat(64);fs.writeFileSync(a,JSON.stringify(broken));
+ assert.equal(audio.get(texts[0]),entries[0][1].data,'a changed corrupt pack is rejected and a valid bundled clip remains usable');
+ fs.writeFileSync(a,JSON.stringify(first));assert.equal(audio.available(texts).length,24);assert.equal(audio.get(texts[0]),entries[0][1].data);
+ const memory=create();memory.install(first);assert.equal(memory.get(texts[0]),entries[0][1].data);
+ assert.equal(memory.get(texts[0],'ava'),null);assert.equal(memory.has(texts[0],'ava'),false);assert.deepEqual(memory.available(texts,'ava'),[]);
+ console.log('PASS: real bundled audio availability avoids payload rereads, one-pack playback cache, added/deleted/restored/corrupt cache handling, in-memory install and voice isolation.');
+}finally{fs.readFileSync=originalRead;fs.rmSync(dir,{recursive:true,force:true})}

@@ -20,9 +20,9 @@ const root=path.resolve(__dirname,'..'),wait=()=>new Promise(r=>setTimeout(r,30)
  assert.equal($('enSort').value,'recent');
  $('enCourses').querySelector('button[data-lesson-id="'+a.id+'"]').click();await wait();
  assert(api.settings().materialOpenedAt[a.id]);assert.equal($('enCourseTitle').textContent,'Alpha course');
- change('enFilter','incomplete');assert.equal($('enOutline').querySelectorAll('button').length,1);assert.match($('enOutline').textContent,/2\. We report/);assert.doesNotMatch($('enOutline').textContent,/✓/);
- change('enMode','speaking');assert.equal($('enOutline').querySelectorAll('button').length,1);assert.match($('enOutline').textContent,/1\. We compare/);
- change('enMode','dictation');assert.equal($('enOutline').querySelectorAll('button').length,2,'completion is specific to the current practice mode');
+ assert.equal($('enOutline').childElementCount,0,'closed directory stays lazy');$('enDirectoryToggle').click();change('enFilter','incomplete');assert.equal($('enOutline').querySelectorAll('button').length,1);assert.match($('enOutline').textContent,/2\. We report/);assert.doesNotMatch($('enOutline').textContent,/✓/);
+ change('enMode','speaking');$('enDirectoryToggle').click();assert.equal($('enOutline').querySelectorAll('button').length,1);assert.match($('enOutline').textContent,/1\. We compare/);
+ change('enMode','dictation');$('enDirectoryToggle').click();assert.equal($('enOutline').querySelectorAll('button').length,2,'completion is specific to the current practice mode');
  $('enPracticeBack').click();await wait();assert.deepEqual(order(),[b.id,'english-collection-builtin',a.id]);
  $('enCourses').querySelector('button[data-lesson-id="'+b.id+'"]').click();await wait();$('enPracticeBack').click();await wait();assert.equal(order()[0],b.id);
  const recent=structuredClone(api.settings().materialOpenedAt);await api.get(a.id);assert.deepEqual(api.settings().materialOpenedAt,recent,'reading/exporting a course does not mark it opened');
