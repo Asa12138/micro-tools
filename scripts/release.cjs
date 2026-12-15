@@ -96,6 +96,15 @@ function verifyRelease(){
     assert.equal(release.assets.find(x=>x.name===name)?.digest,'sha256:'+sha(path.join(dist,name)),name+' 已发布内容不同，请升级版本');
   }
 }
+function pushSource(commit) {
+  assert.equal(head(root),commit);
+  assert(!git(root,'status','--porcelain','--untracked-files=no'));
+  execFileSync('git',['push','origin',commit+':refs/heads/main'],{stdio:'inherit',env:{...process.env,MICRO_TOOLS_RELEASE_SHA:commit}});
+  assert.equal(git(root,'ls-remote','origin','refs/heads/main').split(/\s/)[0],commit);
+}
+function market() {
+  console.log('ZTools 插件市场',require('./marketplace.cjs').submit(version));
+}
 function push(commit,{web,names}){
   // A retry may encounter an already-published commit. Never move a public tag.
   const existing = git(root,'tag','--list',tag);
@@ -128,7 +137,7 @@ function push(commit,{web,names}){
   const webCommit = head(site);
   if(webCommit!==siteBase) assert.equal(git(site,'rev-parse','HEAD^'),siteBase);
   assert(git(site,'diff','--name-only','origin/main',webCommit).split('\n').filter(Boolean).every(file=>paths.includes(file)));
-  execFileSync('git',['push','origin',commit+':refs/heads/main'],{stdio:'inherit',env:{...process.env,MICRO_TOOLS_RELEASE_SHA:commit}});
+  pushSource(commit);
   git(site,'push','origin',webCommit+':refs/heads/main');
   for(const dir of [root,site]){
     assert.equal(git(dir,'ls-remote','origin','refs/heads/main').split(/\s/)[0],head(dir));
@@ -161,12 +170,27 @@ function push(commit,{web,names}){
 
 function main(){
   if(mode==='setup') return setup();
+  if(mode==='market') return market();
   assert(['build','push'].includes(mode));
   let commit = null;
   if(publish){
     checkOrigin(root,repo);
-    checkOrigin(site,website);
     commit = head(root);
+    // A tooling-only change does not create a new product release or move a tag.
+    if(git(root,'tag','--list',tag) && git(root,'rev-list','-n','1',tag)!==commit) {
+      git(root,'merge-base','--is-ancestor',tag,commit);
+      const changed = git(root,'diff','--no-renames','--name-only',tag,commit).split('\n');
+      const allowed = new Set(['package.json','scripts/marketplace.cjs','scripts/release.cjs',
+        'test/marketplace.test.cjs','docs/release.md']);
+      assert(changed.every(name=>allowed.has(name)),'发布内容有变化，请升级版本号');
+      run(root,process.execPath,'--test','test/marketplace.test.cjs');
+      verifyRelease();
+      pushSource(commit);
+      console.log('已同步发布工具，保留 '+tag+' 的安装包和网站。');
+      market();
+      return;
+    }
+    checkOrigin(site,website);
     const pending = git(site,'diff','--name-only','origin/main','HEAD');
     if(pending){
       assert(pending.split('\n').every(n=>n.startsWith(app+'/')&&!n.startsWith(app+'/materials/')));
@@ -179,7 +203,10 @@ function main(){
   const stage = fs.mkdtempSync(path.join(dist,'.release-'));
   try {
     const output = build(commit,stage);
-    if(publish) push(commit,output);
+    if(publish) {
+      push(commit,output);
+      market();
+    }
   } finally { fs.rmSync(stage,{force:true,recursive:true}); }
 }
 main();

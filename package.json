@@ -4,6 +4,7 @@
   "scripts": {
     "build:all": "node scripts/release.cjs build",
     "push:all": "node scripts/release.cjs push",
+    "market:pr": "node scripts/release.cjs market",
     "setup:sync": "node scripts/release.cjs setup"
   }
 }
